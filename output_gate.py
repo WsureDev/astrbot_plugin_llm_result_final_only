@@ -73,6 +73,8 @@ class OutputGate:
             async with aclosing(original_step(runner)) as responses:
                 async for response in responses:
                     if enabled and response.type == "message.completed":
+                        if response.status == "cancelled":
+                            continue
                         if response.status != "completed":
                             yield response
                             continue
