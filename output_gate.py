@@ -70,8 +70,11 @@ class OutputGate:
 
             terminal_chain = None
             terminal_message = None
+            native_protocol = callable(getattr(runner, "_native_step", None))
             async with aclosing(original_step(runner)) as responses:
                 async for response in responses:
+                    if not isinstance(response, AgentResponse):
+                        native_protocol = True
                     if enabled and response.type == "message.completed":
                         if response.status == "cancelled":
                             continue
@@ -112,7 +115,8 @@ class OutputGate:
 
                     chain = chain_from_content(
                         tuple(
-                            part for part in terminal_message.content
+                            part
+                            for part in terminal_message.content
                             if not isinstance(part, ReasoningOutput)
                         )
                     )
@@ -130,6 +134,18 @@ class OutputGate:
             # Do not let result_decorate reinsert reasoning from the final hook.
             # The provider response and model history remain intact.
             event.set_extra("_llm_reasoning_content", None)
+            if native_protocol:
+                from astrbot.core.agent.events import MessageCompleted
+                from astrbot.core.agent_output_content import content_from_chain
+
+                content = content_from_chain(chain)
+                if terminal_message is not None:
+                    yield terminal_message.model_copy(update={"content": content})
+                else:
+                    yield MessageCompleted(
+                        message_id=runner._message_id, content=content
+                    )
+                return
             yield AgentResponse(
                 type="llm_result",
                 data=AgentResponseData(chain=chain),
